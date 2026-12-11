@@ -9,7 +9,78 @@ from openai import OpenAI
 import conversation_store as conv
 import prompt_store
 
+# ================= 页面设置 =================
 st.set_page_config(page_title="AI 对话助手", page_icon="💬", layout="wide")
+
+# ================= 深度美化 CSS =================
+st.markdown("""
+<style>
+    /* 1. 隐藏顶部红色彩带、菜单、底部水印 */
+    #MainMenu {visibility: hidden;}
+    header {visibility: hidden;}
+    footer {visibility: hidden;}
+    
+    /* 2. 整体背景改为极简白 */
+    .stApp { background-color: #ffffff; }
+    
+    /* 3. 侧边栏美化（浅灰背景，去掉生硬的线条） */
+    [data-testid="stSidebar"] {
+        background-color: #f9f9f9;
+        border-right: none;
+    }
+    
+    /* 4. 聊天气泡美化：圆角、去黑边、加极淡阴影 */
+    [data-testid="stChatMessage"] {
+        background-color: transparent;
+        padding: 10px 0;
+        box-shadow: none;
+        border: none;
+    }
+    
+    /* 5. 用户发送的气泡（浅蓝色） */
+    [data-testid="stChatMessage"]:nth-child(even) {
+        background-color: #f4f8ff;
+        border-radius: 16px;
+        padding: 16px;
+        margin-bottom: 20px;
+    }
+    
+    /* 6. 输入框美化（圆角胶囊状） */
+    [data-testid="stChatInput"] {
+        border-radius: 24px;
+        border: 1px solid #e5e7eb;
+        background-color: #f4f4f4;
+        padding: 10px;
+    }
+    [data-testid="stChatInput"] textarea {
+        color: #1f2937;
+    }
+    
+    /* 7. 模型选择下拉框美化 */
+    [data-baseweb="select"] > div {
+        border-radius: 8px;
+        border-color: #e5e7eb;
+    }
+    
+    /* 8. 按钮美化（蓝色主色调） */
+    .stButton>button {
+        border-radius: 8px;
+        border: 1px solid #e5e7eb;
+        color: #374151;
+        transition: all 0.2s;
+    }
+    .stButton>button:hover {
+        border-color: #4d6bfe;
+        color: #4d6bfe;
+    }
+    
+    /* 9. 标题字体 */
+    h1 { font-size: 1.8rem !important; font-weight: 600 !important; color: #1f2937; }
+    .stCaption { color: #6b7280; }
+</style>
+""", unsafe_allow_html=True)
+
+# ================= 初始化 =================
 st.title("💬 AI 对话助手")
 st.caption("DeepSeek 流式对话 · Prompt 模板 · 对话分支 · 思维链")
 
