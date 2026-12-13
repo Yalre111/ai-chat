@@ -193,7 +193,6 @@
         <div class="tools-row">
           <div class="tools-left">
             <div class="tool-btn" id="think-btn" onclick="toggleThink()">🧠 深度思考</div>
-            <!-- 这个按钮现在接入后端了！ -->
             <div class="tool-btn" id="search-btn" onclick="toggleSearch()">🌐 联网搜索</div>
           </div>
           
@@ -201,8 +200,9 @@
             <div class="icon-btn" id="voice-btn" onclick="toggleVoice()" title="语音输入">
               <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
             </div>
-            <button class="send-btn" id="send-btn" onclick="sendMessage()">
-              <svg viewBox="0 0 24 24" fill="#fff" width="18" height="18"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg>
+            <!-- 注意这里的按钮事件变了 -->
+            <button class="send-btn" id="send-btn" onclick="handleSendOrStop()">
+              <svg viewBox="0 0 24 24" fill="#fff" width="18" height="18" id="send-icon"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg>
             </button>
           </div>
         </div>
@@ -234,18 +234,18 @@
   </div>
 
   <script>
-    // 你的专属后端地址
     const BACKEND_URL = "https://my-api.3177596335.workers.dev";
-
     let currentChatId = localStorage.getItem('deepseek_current_chat_id') || null;
     let allChats = JSON.parse(localStorage.getItem('deepseek_all_chats')) || {};
     let isGenerating = false;
     let currentModel = 'deepseek-chat';
     let useSearch = false;
+    let abortController = null; // 用来强行中断请求
 
     const chatContent = document.getElementById('chat-content');
     const msgInput = document.getElementById('msg-input');
     const sendBtn = document.getElementById('send-btn');
+    const sendIcon = document.getElementById('send-icon');
     const historyList = document.getElementById('history-list');
     const thinkBtn = document.getElementById('think-btn');
     const searchBtn = document.getElementById('search-btn');
@@ -315,11 +315,7 @@
       else thinkBtn.classList.remove('active');
     }
     
-    function toggleThink() {
-      thinkBtn.classList.toggle('active');
-    }
-
-    // 联网搜索开关控制
+    function toggleThink() { thinkBtn.classList.toggle('active'); }
     function toggleSearch() {
       useSearch = !useSearch;
       searchBtn.classList.toggle('active', useSearch);
@@ -338,6 +334,7 @@
     }
 
     function startNewChat() {
+      if(isGenerating) return; // 如果在生成中，不让新建
       const id = Date.now().toString();
       allChats[id] = { id: id, title: '新对话', messages: [] };
       currentChatId = id;
@@ -349,6 +346,7 @@
     }
 
     function switchChat(id) {
+      if(isGenerating) return;
       currentChatId = id;
       localStorage.setItem('deepseek_current_chat_id', id);
       renderChat();
@@ -356,9 +354,7 @@
       if (window.innerWidth <= 768) toggleSidebar();
     }
 
-    function saveAllChats() {
-      localStorage.setItem('deepseek_all_chats', JSON.stringify(allChats));
-    }
+    function saveAllChats() { localStorage.setItem('deepseek_all_chats', JSON.stringify(allChats)); }
 
     function renderHistory() {
       historyList.innerHTML = '';
@@ -390,9 +386,7 @@
 
     function copyText(btn) {
       const text = btn.getAttribute('data-text');
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).then(() => alert('已复制'));
-      }
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => alert('已复制'));
     }
 
     function regenerate() {
@@ -405,6 +399,7 @@
       fetchResponse(chat.messages);
     }
 
+    // 渲染聊天气泡，使用正确的 Logo
     function renderChat() {
       chatContent.innerHTML = '';
       const chat = allChats[currentChatId];
@@ -423,6 +418,7 @@
               </div>`;
           }
           const safeContent = (msg.content || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+          
           chatContent.innerHTML += `
             <div class="msg-ai">
               <div class="ai-avatar">
@@ -450,12 +446,24 @@
     function autoResize(textarea) {
       textarea.style.height = 'auto';
       textarea.style.height = textarea.scrollHeight + 'px';
-      sendBtn.classList.toggle('active', textarea.value.trim() !== '');
+      if(!isGenerating) {
+        sendBtn.classList.toggle('active', textarea.value.trim() !== '');
+      }
     }
 
-    function sendMessage() {
+    // ---- 核心功能：真·发送与停止 ----
+    function handleSendOrStop() {
+      if (isGenerating) {
+        // 如果正在生成，点它就中断！
+        if (abortController) abortController.abort();
+        isGenerating = false;
+        sendIcon.innerHTML = '<path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/>';
+        autoResize(msgInput);
+        return;
+      }
+      
       const text = msgInput.value.trim();
-      if (!text || isGenerating) return;
+      if (!text) return;
 
       const chat = allChats[currentChatId];
       if (chat.messages.length === 0) {
@@ -473,8 +481,8 @@
 
     async function fetchResponse(messages) {
       isGenerating = true;
-      sendBtn.classList.remove('active');
-      sendBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="#fff" width="14" height="14"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
+      sendBtn.classList.add('active');
+      sendIcon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="2"/>'; // 变成停止方块
 
       const chat = allChats[currentChatId];
       const aiMsgIndex = chat.messages.length;
@@ -485,23 +493,29 @@
       const currentAiBody = aiBodies[aiBodies.length - 1];
       const currentThinkBox = document.querySelector('.msg-ai:last-child .think-box');
 
+      abortController = new AbortController(); // 初始化中断器
+
       try {
         const useR1 = thinkBtn.classList.contains('active');
         const apiModel = useR1 ? 'deepseek-reasoner' : 'deepseek-chat';
         const reqMessages = chat.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content }));
 
-        // 请求我们自己建的后端！
         const response = await fetch(BACKEND_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ 
             model: apiModel, 
             messages: reqMessages, 
-            use_search: useSearch // 把联网开关传给后端
-          })
+            use_search: useSearch 
+          }),
+          signal: abortController.signal // 绑定信号
         });
 
-        if (!response.ok) throw new Error('请求失败，请检查后端部署');
+        // 如果后端报错，强行抛出，把错误信息显示出来！
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`后端报错: ${errText}`);
+        }
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder('utf-8');
@@ -544,12 +558,21 @@
         renderChat();
 
       } catch (error) {
-        alert(error.message);
-        chat.messages.pop();
-        renderChat();
+        if (error.name === 'AbortError') {
+          // 用户自己点的停止，不报错，保留半截话
+          chat.messages[aiMsgIndex].content += "\n\n*(已手动停止)*";
+          saveAllChats();
+          renderChat();
+        } else {
+          // 真正的错误，弹出来让用户看
+          alert("请求失败了，原因是：\n" + error.message);
+          chat.messages.pop();
+          renderChat();
+        }
       } finally {
         isGenerating = false;
-        sendBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="#fff" width="18" height="18"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg>`;
+        abortController = null;
+        sendIcon.innerHTML = '<path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/>'; // 恢复发送图标
         autoResize(msgInput);
       }
     }
@@ -557,7 +580,7 @@
     msgInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        sendMessage();
+        handleSendOrStop();
       }
     });
   </script>
